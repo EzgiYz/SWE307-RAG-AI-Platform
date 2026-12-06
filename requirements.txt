@@ -1,0 +1,23 @@
+# Document processing
+# Version will be pinned after Docling validation.
+docling
+
+# Text processing
+langchain==1.5.2
+langchain-text-splitters==1.2.0
+
+# Vector database
+chromadb==1.5.9
+
+# LLM and embeddings
+ollama==0.6.5
+requests==2.34.2
+
+# User interface
+streamlit==1.68.0
+
+# Configuration
+python-dotenv==1.2.4
+
+# Testing
+pytest==9.2.0

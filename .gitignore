@@ -1,0 +1,33 @@
+.venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Testing and coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# IDE and operating system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Generated data
+data/processed/*
+!data/processed/.gitkeep
+
+data/chroma/*
+!data/chroma/.gitkeep
+
+# Local models and logs
+models/
+*.log

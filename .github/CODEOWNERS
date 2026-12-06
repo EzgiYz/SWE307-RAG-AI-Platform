@@ -1,0 +1,52 @@
+# ==========================================
+# SWE307 - PROJECT 4
+# CODE OWNERSHIP
+# ==========================================
+
+# Default owner
+* @EzgiYz
+
+# ==========================================
+# EZGI - RAG Architecture and Integration
+# ==========================================
+
+/src/core/ @EzgiYz
+/src/generation/ @EzgiYz
+/src/pipeline/ @EzgiYz
+/tests/integration/ @EzgiYz
+/tests/fixtures/ @EzgiYz
+/tests/test_config.py @EzgiYz
+/tests/test_contracts.py @EzgiYz
+
+/main.py @EzgiYz
+/requirements.txt @EzgiYz
+/pytest.ini @EzgiYz
+/.gitignore @EzgiYz
+/.env.example @EzgiYz
+/README.md @EzgiYz
+/.github/ @EzgiYz
+/docs/ @EzgiYz
+/scripts/ @EzgiYz
+
+# ==========================================
+# SERRA - Embedding and Vector Database
+# ==========================================
+
+/src/embeddings/ @serra888
+/src/vectorstore/ @serra888
+/tests/embeddings/ @serra888
+/tests/vectorstore/ @serra888
+/docs/team/serra.md @serra888
+
+# ==========================================
+# ELIF - Document Processing and UI
+# ==========================================
+
+/src/documents/ @ElifYirtici00
+/src/chunking/ @ElifYirtici00
+/tests/documents/ @ElifYirtici00
+/tests/chunking/ @ElifYirtici00
+/tests/ui/ @ElifYirtici00
+/data/raw/ @ElifYirtici00
+/app.py @ElifYirtici00
+/docs/team/elif.md @ElifYirtici00
