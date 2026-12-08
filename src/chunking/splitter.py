@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
@@ -10,12 +11,21 @@ from src.core.contracts import ParsedDocument, TextChunk
 
 
 _SEPARATORS = [
-    r"\n(?=(?:#{1,3}[ \t]+|MADDE[ \t]+[0-9]+\b))",
+    r"\n(?=#{1,6}[ \t]+)",
     "\n\n",
     "\n",
     " ",
     "",
 ]
+_ARTICLE_HEADING = re.compile(
+    r"^[ \t]*(?:#{1,6}[ \t]+)?(?:\*{1,3}|_{1,3})?"
+    r"(?P<label>(?:(?:ek|geçici|mükerrer)[ \t\u00a0]+)?"
+    r"madde[ \t\u00a0]+[0-9]+(?:/\w+)?)\b(?:\*{1,3}|_{1,3})?",
+    re.IGNORECASE | re.MULTILINE,
+)
+_ARTICLE_DELIMITER = re.compile(r"[ \t\u00a0–—−:.*_-]*")
+_NUMBERED_CLAUSE = re.compile(r"\([0-9]+\)")
+_ARTICLE_TITLE = re.compile(r"^[ \t]*#{1,6}[ \t]+\S[^\n]*\n[ \t\r\n]*\Z", re.MULTILINE)
 _METADATA_TYPES = (str, int, float, bool)
 
 
@@ -37,7 +47,7 @@ def _validate_document(document: ParsedDocument) -> None:
     if not isinstance(document.metadata, dict):
         raise TypeError("document.metadata must be a dictionary.")
     for key, value in document.metadata.items():
-        if not isinstance(key, str) or not key:
+        if not isinstance(key, str) or not key.strip():
             raise TypeError("Metadata keys must be non-empty strings.")
         if not isinstance(value, _METADATA_TYPES):
             raise TypeError(
@@ -64,19 +74,7 @@ def _chunk_id(document_id: str, chunk_index: int, text: str) -> str:
     return f"{document_id}:chunk:{chunk_index}:{digest[:16]}"
 
 
-def chunk_document(
-    document: ParsedDocument,
-    chunk_size: int = 1000,
-    chunk_overlap: int = 150,
-) -> list[TextChunk]:
-    """Split a parsed Markdown document into ordered :class:`TextChunk` values.
-
-    The source document metadata is copied to every chunk. No page or article
-    fields are inferred because those values are not present in the contract.
-    """
-    _validate_document(document)
-    _validate_options(chunk_size, chunk_overlap)
-
+def _split_text(text: str, chunk_size: int, chunk_overlap: int) -> list[str]:
     splitter = RecursiveCharacterTextSplitter(
         separators=_SEPARATORS,
         chunk_size=chunk_size,
@@ -85,7 +83,81 @@ def chunk_document(
         is_separator_regex=True,
         strip_whitespace=True,
     )
-    texts = [text for text in splitter.split_text(document.markdown) if text.strip()]
+    return [part for part in splitter.split_text(text) if part.strip()]
+
+
+def _split_article(
+    markdown: str,
+    start: int,
+    end: int,
+    heading: re.Match[str],
+    chunk_size: int,
+    chunk_overlap: int,
+) -> list[str]:
+    article = markdown[start:end].rstrip()
+    if len(article.strip()) <= chunk_size:
+        return [article.strip()]
+
+    label = heading.group("label")
+    label_end = heading.end() - start
+    inline_start = _ARTICLE_DELIMITER.match(article, label_end).end()
+    heading_line_end = article.find("\n", label_end)
+    if heading_line_end == -1 or _NUMBERED_CLAUSE.match(article, inline_start):
+        # In text such as "MADDE 1 – (1) ...", the clause is body text.
+        first_prefix = article[:inline_start]
+        body = article[inline_start:]
+        continuation_prefix = f"{label}\n"
+    else:
+        body_start = heading_line_end + 1
+        first_prefix = article[:body_start]
+        body = article[body_start:]
+        continuation_prefix = article[heading.start() - start : body_start]
+        if len(continuation_prefix) >= chunk_size:
+            continuation_prefix = f"{label}\n"
+
+    stripped_body = body.lstrip()
+    if not stripped_body:
+        return [article.strip()]
+    first_prefix += body[: len(body) - len(stripped_body)]
+
+    prefix_size = max(len(first_prefix), len(continuation_prefix))
+    if prefix_size >= chunk_size:
+        # Keep an oversized original heading with the first body fragment.
+        # Use the shorter label for the remaining fragments.
+        prefix_size = len(continuation_prefix)
+    body_size = max(1, chunk_size - prefix_size)
+    parts = _split_text(stripped_body, body_size, min(chunk_overlap, body_size - 1))
+    return [first_prefix + parts[0]] + [continuation_prefix + part for part in parts[1:]]
+
+
+def chunk_document(
+    document: ParsedDocument,
+    chunk_size: int = 1000,
+    chunk_overlap: int = 150,
+) -> list[TextChunk]:
+    """Split a parsed Markdown document into ordered :class:`TextChunk` values.
+
+    Articles are split independently, and continuation chunks retain article
+    context in their text. Source metadata is copied without inferring page or
+    article fields.
+    """
+    _validate_document(document)
+    _validate_options(chunk_size, chunk_overlap)
+
+    markdown = document.markdown
+    headings = list(_ARTICLE_HEADING.finditer(markdown))
+    article_starts: list[int] = []
+    previous_heading_end = 0
+    for heading in headings:
+        # An adjacent Markdown title belongs with the article that follows it.
+        title = _ARTICLE_TITLE.search(markdown, previous_heading_end, heading.start())
+        article_starts.append(title.start() if title else heading.start())
+        previous_heading_end = heading.end()
+    article_starts.append(len(markdown))
+
+    texts = _split_text(markdown[: article_starts[0]], chunk_size, chunk_overlap)
+    for start, end, heading in zip(article_starts, article_starts[1:], headings):
+        texts.extend(_split_article(markdown, start, end, heading, chunk_size, chunk_overlap))
 
     chunks: list[TextChunk] = []
     for chunk_index, text in enumerate(texts):

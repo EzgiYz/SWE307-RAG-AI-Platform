@@ -28,14 +28,16 @@ def submit_question(app, question):
     return app.button[0].click().run()
 
 
-def test_answer_and_citations_survive_reruns(backend):
+def test_answer_and_citations_survive_reruns(backend, monkeypatch):
+    monkeypatch.setenv("ENABLE_PDF_INGESTION", "true")
     sources = [
-        SourceReference("a", "test-a.pdf", "İlk deneme alıntısı.", 0.1, "12", 7),
-        SourceReference("b", "test-b.pdf", "İkinci deneme alıntısı.", 0.2, page=4),
-        SourceReference("c", "test-c.pdf", "Üçüncü deneme alıntısı.", 0.3, article="3"),
-        SourceReference("d", "test-d.pdf", "Dördüncü deneme alıntısı.", 0.4, article=" "),
+        SourceReference("c", "test-c.pdf", "İlk deneme alıntısı.", 0.3, "12", 7),
+        SourceReference("a", "test-a.pdf", "İkinci deneme alıntısı.", 0.1, page=4),
+        SourceReference("d", "test-d.pdf", "Üçüncü deneme alıntısı.", 0.4, article="3"),
+        SourceReference("b", "test-b.pdf", "Dördüncü deneme alıntısı.", 0.2, article=" "),
     ]
-    backend.ask = Mock(return_value=RAGResponse(QUESTION, TEST_ANSWER, sources, True))
+    answer = f"{TEST_ANSWER} [Kaynak 1] [Kaynak 3]"
+    backend.ask = Mock(return_value=RAGResponse(QUESTION, answer, sources, True))
     app = AppTest.from_file(str(APP_PATH)).run()
     app.text_input[0].set_value(QUESTION).run()
     backend.ask.assert_not_called()
@@ -45,15 +47,21 @@ def test_answer_and_citations_survive_reruns(backend):
     backend.ask.assert_called_once_with(QUESTION, top_k=5)
     assert not app.exception
     assert not app.error
-    assert TEST_ANSWER in [element.value for element in app.markdown]
-    assert [element.value for element in app.text] == [
-        "test-a.pdf · Madde 12 · Sayfa 7",
+    rendered = [element.value for element in app.main if element.type in {"text", "markdown"}]
+    assert rendered[rendered.index(answer) - 1 :] == [
+        f"Gönderilen soru: {QUESTION}",
+        answer,
+        "**Kaynak 1**",
+        "test-c.pdf · Madde 12 · Sayfa 7",
         "İlk deneme alıntısı.",
-        "test-b.pdf · Sayfa 4",
+        "**Kaynak 2**",
+        "test-a.pdf · Sayfa 4",
         "İkinci deneme alıntısı.",
-        "test-c.pdf · Madde 3",
+        "**Kaynak 3**",
+        "test-d.pdf · Madde 3",
         "Üçüncü deneme alıntısı.",
-        "test-d.pdf",
+        "**Kaynak 4**",
+        "test-b.pdf",
         "Dördüncü deneme alıntısı.",
     ]
 
@@ -61,8 +69,43 @@ def test_answer_and_citations_survive_reruns(backend):
     app.file_uploader[0].upload("test.pdf", b"%PDF-1.7\ntest", "application/pdf").run()
 
     backend.ask.assert_called_once()
+    assert answer in [element.value for element in app.markdown]
+    assert "test-c.pdf · Madde 12 · Sayfa 7" in [element.value for element in app.text]
+
+
+def test_editing_question_keeps_the_previous_submitted_question_with_its_answer(
+    backend, monkeypatch
+):
+    monkeypatch.delenv("ENABLE_PDF_INGESTION", raising=False)
+    edited_question = "Başvuru belgeleri nelerdir?"
+    second_answer = "İkinci deneme yanıtı."
+    sources = [SourceReference("a", "test.pdf", "Deneme alıntısı.", 0.1)]
+    backend.ask = Mock(
+        side_effect=[
+            RAGResponse("Backend tarafından düzenlenen soru", TEST_ANSWER, sources, True),
+            RAGResponse(edited_question, second_answer, sources, True),
+        ]
+    )
+    app = AppTest.from_file(str(APP_PATH)).run()
+    submit_question(app, QUESTION)
+
+    app.text_input[0].set_value(edited_question)
+    assert app.text_input[0].value == edited_question
+    assert app.text[0].value == f"Gönderilen soru: {QUESTION}"
+    # AppTest only sends draft form values to Streamlit on submission.
+    app.run()
+
+    backend.ask.assert_called_once_with(QUESTION, top_k=5)
+    assert app.text[0].value == f"Gönderilen soru: {QUESTION}"
     assert TEST_ANSWER in [element.value for element in app.markdown]
-    assert "test-a.pdf · Madde 12 · Sayfa 7" in [element.value for element in app.text]
+
+    submit_question(app, edited_question)
+
+    assert backend.ask.call_count == 2
+    backend.ask.assert_called_with(edited_question, top_k=5)
+    assert app.text[0].value == f"Gönderilen soru: {edited_question}"
+    assert second_answer in [element.value for element in app.markdown]
+    assert TEST_ANSWER not in [element.value for element in app.markdown]
 
 
 @pytest.mark.parametrize("question", ["", " \t "])

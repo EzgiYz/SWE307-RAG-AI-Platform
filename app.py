@@ -1,4 +1,5 @@
 import logging
+import os
 from pathlib import Path, PureWindowsPath
 from tempfile import TemporaryDirectory
 
@@ -12,6 +13,7 @@ PAGE_TITLE = "Sakarya Üniversitesi Yönetmelik Asistanı"
 MAX_PDF_SIZE_MIB = 100
 MAX_PDF_SIZE_BYTES = MAX_PDF_SIZE_MIB * 1024 * 1024
 BACKEND_UNAVAILABLE = "Belge işleme altyapısı şu anda kullanılamıyor."
+PDF_INGESTION_RESTRICTED = "PDF dosyalarını dizine ekleme bu ortamda kısıtlıdır."
 RAG_UNAVAILABLE = "Soru yanıtlama altyapısı şu anda kullanılamıyor."
 logger = logging.getLogger(__name__)
 
@@ -40,7 +42,7 @@ def ask_question(query: str) -> RAGResponse | str:
     return response
 
 
-def show_question_response(response: RAGResponse) -> None:
+def show_question_response(submitted_question: str, response: RAGResponse) -> None:
     if not response.has_context or not response.sources:
         st.info("Sorunuzla ilgili bir yönetmelik kaynağı bulunamadı.")
         return
@@ -49,10 +51,12 @@ def show_question_response(response: RAGResponse) -> None:
         return
 
     st.subheader("Yanıt")
+    st.text(f"Gönderilen soru: {submitted_question}")
     st.markdown(response.answer)
     st.subheader("Kaynaklar")
-    for source in response.sources:
+    for number, source in enumerate(response.sources, start=1):
         with st.container(border=True):
+            st.markdown(f"**Kaynak {number}**")
             details = [source.source]
             if source.article and source.article.strip():
                 details.append(f"Madde {source.article.strip()}")
@@ -62,7 +66,16 @@ def show_question_response(response: RAGResponse) -> None:
             st.text(source.excerpt.strip())
 
 
+def pdf_ingestion_enabled() -> bool:
+    # Deployment-level feature switch for trusted local development and demos.
+    # This setting provides neither authentication nor per-user authorization.
+    return os.getenv("ENABLE_PDF_INGESTION", "").strip().lower() == "true"
+
+
 def process_uploaded_pdf(uploaded_pdf: UploadedFile) -> IngestionResult | str:
+    if not pdf_ingestion_enabled():
+        return PDF_INGESTION_RESTRICTED
+
     try:
         from src.pipeline.ingest import ingest_pdf
     except Exception:
@@ -119,47 +132,54 @@ with st.form("question_form"):
 if submitted:
     query = question.strip()
     if query:
+        st.session_state.submitted_question = query
         st.session_state.question_feedback = ask_question(query)
     else:
+        st.session_state.pop("submitted_question", None)
         st.session_state.pop("question_feedback", None)
         st.warning("Lütfen bir soru yazın.")
 
 question_feedback = st.session_state.get("question_feedback")
 if isinstance(question_feedback, RAGResponse):
-    show_question_response(question_feedback)
+    submitted_question = st.session_state.get("submitted_question", question_feedback.query)
+    show_question_response(submitted_question, question_feedback)
 elif question_feedback:
     st.error(question_feedback)
 
 st.header("Yönetmelik PDF Yükleme")
-uploaded_pdf = st.file_uploader(
-    "Yönetmelik PDF dosyasını seçin",
-    type=["pdf"],
-    max_upload_size=MAX_PDF_SIZE_MIB,
-    on_change=clear_pdf_feedback,
-)
+if not pdf_ingestion_enabled():
+    clear_pdf_feedback()
+    st.info(PDF_INGESTION_RESTRICTED)
+else:
+    uploaded_pdf = st.file_uploader(
+        "Yönetmelik PDF dosyasını seçin",
+        type=["pdf"],
+        max_upload_size=MAX_PDF_SIZE_MIB,
+        on_change=clear_pdf_feedback,
+    )
 
-can_process_pdf = False
-if uploaded_pdf is not None:
-    st.text(f"Dosya adı: {uploaded_pdf.name}")
-    st.text(f"Dosya boyutu: {uploaded_pdf.size} bayt")
+    can_process_pdf = False
+    if uploaded_pdf is not None:
+        st.text(f"Dosya adı: {uploaded_pdf.name}")
+        st.text(f"Dosya boyutu: {uploaded_pdf.size} bayt")
 
-    if uploaded_pdf.size == 0:
-        st.error("Boş PDF dosyaları kabul edilmez.")
-    elif uploaded_pdf.size > MAX_PDF_SIZE_BYTES:
-        st.error(f"PDF dosyasının boyutu {MAX_PDF_SIZE_MIB} MiB'ı aşamaz.")
-    else:
-        can_process_pdf = True
+        if uploaded_pdf.size == 0:
+            st.error("Boş PDF dosyaları kabul edilmez.")
+        elif uploaded_pdf.size > MAX_PDF_SIZE_BYTES:
+            st.error(f"PDF dosyasının boyutu {MAX_PDF_SIZE_MIB} MiB'ı aşamaz.")
+        else:
+            can_process_pdf = True
 
-process_clicked = st.button("PDF'yi İşle", disabled=not can_process_pdf)
-if process_clicked and can_process_pdf:
-    st.session_state.pdf_ingestion_feedback = process_uploaded_pdf(uploaded_pdf)
+    process_clicked = st.button("PDF'yi İşle", disabled=not can_process_pdf)
+    if process_clicked and can_process_pdf:
+        st.session_state.pdf_ingestion_feedback = process_uploaded_pdf(uploaded_pdf)
 
-if can_process_pdf:
-    feedback = st.session_state.get("pdf_ingestion_feedback")
-    if isinstance(feedback, IngestionResult):
-        st.success(
-            f"Dizine eklenen metin parçası sayısı: {feedback.indexed_count}. "
-            f"İşlem süresi: {feedback.elapsed_seconds:.2f} saniye."
-        )
-    elif feedback:
-        st.error(feedback)
+    if can_process_pdf:
+        feedback = st.session_state.get("pdf_ingestion_feedback")
+        if isinstance(feedback, IngestionResult):
+            st.success(
+                f"Dizine eklenen metin parçası sayısı: {feedback.indexed_count}. "
+                f"İşlem süresi: {feedback.elapsed_seconds:.2f} saniye."
+            )
+        elif feedback:
+            st.error(feedback)

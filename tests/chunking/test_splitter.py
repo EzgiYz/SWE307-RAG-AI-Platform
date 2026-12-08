@@ -1,5 +1,7 @@
 """Focused tests for document chunking."""
 
+from dataclasses import replace
+
 import pytest
 
 from src.chunking.splitter import chunk_document
@@ -53,12 +55,94 @@ def test_turkish_madde_headings_stay_with_their_content() -> None:
         ),
     )
 
-    chunks = chunk_document(document, chunk_size=90, chunk_overlap=10)
+    chunks = chunk_document(document)
 
-    assert [chunk.text.splitlines()[0] for chunk in chunks] == [
-        "MADDE 1 — Amaç",
-        "MADDE 2 — Kapsam",
+    assert [chunk.text for chunk in chunks] == [
+        "MADDE 1 — Amaç\nBu düzenlemenin amacı açıklanır.",
+        "MADDE 2 — Kapsam\nBu düzenlemenin kapsamı açıklanır.",
     ]
+
+
+def test_markdown_titles_immediately_before_articles_stay_with_them() -> None:
+    first = "## Amaç\n\nMADDE 1 – (1) Amaç açıklanır."
+    second = "## Dayanak\n\nMADDE 2 – (1) Dayanak açıklanır."
+    document = ParsedDocument("titles", "yonetmelik.pdf", f"{first}\n\n{second}")
+
+    assert [chunk.text for chunk in chunk_document(document)] == [first, second]
+
+
+def test_long_article_chunks_repeat_the_heading_and_preserve_body_text() -> None:
+    heading = "## MADDE 1 — Başvuru"
+    body = " ".join(f"öğrenci{i} başvurur." for i in range(12))
+    next_article = "MADDE 2 — Kapsam\nKapsam açıklaması."
+    document = ParsedDocument(
+        "long-article", "yonetmelik.pdf", f"{heading}\n\n{body}\n\n{next_article}"
+    )
+
+    chunks = chunk_document(document, chunk_size=72, chunk_overlap=0)
+    article_chunks = chunks[:-1]
+
+    assert len(article_chunks) > 1
+    assert chunks[-1].text == next_article
+    assert all(chunk.text.startswith(f"{heading}\n") for chunk in article_chunks)
+    fragments = [chunk.text.removeprefix(heading).strip() for chunk in article_chunks]
+    assert all(fragments)
+    assert " ".join(fragments) == body
+    assert all(len(chunk.text) <= 72 for chunk in chunks)
+    assert [chunk.chunk_index for chunk in chunks] == list(range(len(chunks)))
+    assert chunks == chunk_document(document, chunk_size=72, chunk_overlap=0)
+
+
+def test_inline_numbered_clause_keeps_its_text_and_article_label() -> None:
+    label = "GEÇİCİ MADDE 3/A"
+    heading = f"### **{label} –**"
+    body = "(1) " + " ".join(f"geçiş{i} korunur." for i in range(10))
+    document = ParsedDocument(
+        "inline-article", "yonetmelik.pdf", f"{heading} {body}\n\nEk Madde 4\nDiğer hükümler."
+    )
+
+    chunks = chunk_document(document, chunk_size=64, chunk_overlap=0)
+    article_chunks = chunks[:-1]
+
+    assert len(article_chunks) > 1
+    assert chunks[-1].text == "Ek Madde 4\nDiğer hükümler."
+    assert article_chunks[0].text.startswith(f"{heading} (1) ")
+    assert all(chunk.text.startswith(f"{label}\n") for chunk in article_chunks[1:])
+    fragments = [article_chunks[0].text.removeprefix(f"{heading} ")]
+    fragments.extend(chunk.text.removeprefix(f"{label}\n") for chunk in article_chunks[1:])
+    assert " ".join(fragments) == body
+    assert all(len(chunk.text) <= 64 for chunk in chunks)
+
+
+def test_preamble_and_empty_article_are_preserved_as_separate_sections() -> None:
+    preamble = "# Yönetmelik\nGiriş bölümünde MADDE 1 anılır."
+    empty_article = "## **MADDE 1 – Amaç**"
+    final_article = "## Madde 2 — Kapsam\nÖğrenciler kapsamdadır."
+    document = ParsedDocument(
+        "preamble", "yonetmelik.pdf", f"{preamble}\n\n{empty_article}\n\n{final_article}"
+    )
+
+    assert [chunk.text for chunk in chunk_document(document)] == [
+        preamble,
+        empty_article,
+        final_article,
+    ]
+
+
+def test_oversized_heading_stays_with_body_and_uses_shorter_continuation_label() -> None:
+    label = "MADDE 1"
+    heading = f"{label} — Ayrıntılı başvuru koşulları ve değerlendirme ölçütleri"
+    body = "Öğrenciler başvurur. Başvurular değerlendirilir. Sonuçlar açıklanır."
+    document = ParsedDocument("oversized-heading", "yonetmelik.pdf", f"{heading}\n{body}")
+
+    chunks = chunk_document(document, chunk_size=32, chunk_overlap=0)
+
+    assert chunks[0].text.startswith(f"{heading}\nÖğrenciler")
+    assert all(chunk.text.startswith(f"{label}\n") for chunk in chunks[1:])
+    assert all(len(chunk.text) <= 32 for chunk in chunks[1:])
+    fragments = [chunks[0].text.removeprefix(f"{heading}\n")]
+    fragments.extend(chunk.text.removeprefix(f"{label}\n") for chunk in chunks[1:])
+    assert " ".join(fragments) == body
 
 
 def test_long_heading_section_splits_without_losing_section_markers() -> None:
@@ -107,12 +191,18 @@ def test_metadata_and_identity_are_preserved_without_invention() -> None:
         document_id="metadata-001",
         source="source.pdf",
         markdown="Birinci bölüm.\n\nİkinci bölüm.",
-        metadata={"is_mock": True, "language": "tr", "revision": 2},
+        metadata={"is_mock": True, " dil adı ": " Türkçe ", "revision": 2, "score": 0.5},
     )
 
     chunks = chunk_document(document, chunk_size=20, chunk_overlap=3)
+    chunks_without_metadata = chunk_document(
+        replace(document, metadata={}), chunk_size=20, chunk_overlap=3
+    )
 
     assert chunks
+    assert [chunk.chunk_id for chunk in chunks] == [
+        chunk.chunk_id for chunk in chunks_without_metadata
+    ]
     for index, chunk in enumerate(chunks):
         assert chunk.document_id == document.document_id
         assert chunk.source == document.source
@@ -120,6 +210,14 @@ def test_metadata_and_identity_are_preserved_without_invention() -> None:
         assert chunk.metadata == document.metadata
         assert "page" not in chunk.metadata
         assert "article" not in chunk.metadata
+
+
+@pytest.mark.parametrize("key", ["", " ", "\t\n", "\u00a0\u2003"])
+def test_empty_and_whitespace_only_metadata_keys_are_rejected(key: str) -> None:
+    document = ParsedDocument("metadata-002", "source.pdf", "MADDE 1 — Amaç", {key: "tr"})
+
+    with pytest.raises(TypeError, match="Metadata keys must be non-empty strings"):
+        chunk_document(document)
 
 
 @pytest.mark.parametrize(
