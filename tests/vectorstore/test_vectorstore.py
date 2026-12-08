@@ -112,7 +112,7 @@ def test_blank_query():
 
 def test_invalid_top_k():
     with pytest.raises(ValueError):
-        retriever.retrieve("Exam", k=0)
+        retriever.retrieve("Exam", top_k=0)
 
 
 def test_retrieval(indexed_db, monkeypatch):
@@ -122,7 +122,7 @@ def test_retrieval(indexed_db, monkeypatch):
         lambda query: [1.0, 0.0, 0.0]
     )
 
-    results = retriever.retrieve("Exam", k=2)
+    results = retriever.retrieve("Exam", top_k=2)
 
     assert len(results) == 2
     assert results[0].chunk.chunk_id == "chunk_1"
@@ -136,7 +136,7 @@ def test_top_k_limit(indexed_db, monkeypatch):
         lambda query: [1.0, 0.0, 0.0]
     )
 
-    results = retriever.retrieve("Exam", k=10)
+    results = retriever.retrieve("Exam", top_k=10)
 
     assert len(results) == 2
 
@@ -148,7 +148,7 @@ def test_metadata_preservation(indexed_db, monkeypatch):
         lambda query: [1.0, 0.0, 0.0]
     )
 
-    result = retriever.retrieve("Exam", k=1)[0]
+    result = retriever.retrieve("Exam", top_k=1)[0]
 
     assert result.chunk.source == "test.pdf"
     assert result.chunk.document_id == "doc_1"

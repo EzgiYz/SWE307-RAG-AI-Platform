@@ -73,7 +73,7 @@ def test_real_retrieval_and_persistence(
 
     results = retrieve(
         "Bütünleme sınavı ne zaman yapılır?",
-        k=2,
+        top_k=2,
     )
 
     assert len(results) == 2
@@ -96,7 +96,7 @@ assert chroma_store.count_chunks() == 2
 
 results = retrieve(
     "Bütünleme sınavı ne zaman yapılır?",
-    k=1
+    top_k=1
 )
 
 assert results[0].chunk.chunk_id == "exam_1"

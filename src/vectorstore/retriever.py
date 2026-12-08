@@ -8,14 +8,14 @@ from src.vectorstore.chroma_store import get_collection
 
 def retrieve(
     query: str,
-    k: int = settings.top_k
+    top_k: int = settings.top_k
 ) -> list[RetrievedChunk]:
     """Retrieve the most relevant chunks for a query."""
 
     if not query.strip():
         raise ValueError("Query must not be empty.")
 
-    if k <= 0:
+    if top_k <= 0:
         raise ValueError("Top-K must be positive.")
 
     collection = get_collection()
@@ -25,13 +25,13 @@ def retrieve(
     if total_chunks == 0:
         return []
 
-    k = min(k, total_chunks)
+    top_k = min(top_k, total_chunks)
 
     query_vector = embed_query(query)
 
     results = collection.query(
         query_embeddings=[query_vector],
-        n_results=k,
+        n_results=top_k,
         include=[
             "documents",
             "metadatas",
