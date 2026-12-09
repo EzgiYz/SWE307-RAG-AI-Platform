@@ -102,30 +102,34 @@ def _split_article(
     label_end = heading.end() - start
     inline_start = _ARTICLE_DELIMITER.match(article, label_end).end()
     heading_line_end = article.find("\n", label_end)
+    continuation_prefix = f"{label}\n"
     if heading_line_end == -1 or _NUMBERED_CLAUSE.match(article, inline_start):
         # In text such as "MADDE 1 – (1) ...", the clause is body text.
         first_prefix = article[:inline_start]
         body = article[inline_start:]
-        continuation_prefix = f"{label}\n"
     else:
         body_start = heading_line_end + 1
         first_prefix = article[:body_start]
         body = article[body_start:]
-        continuation_prefix = article[heading.start() - start : body_start]
-        if len(continuation_prefix) >= chunk_size:
-            continuation_prefix = f"{label}\n"
+        heading_prefix = article[heading.start() - start : body_start].lstrip()
+        if len(heading_prefix) < chunk_size:
+            continuation_prefix = heading_prefix
+
+    if len(continuation_prefix) >= chunk_size:
+        continuation_prefix = ""
 
     stripped_body = body.lstrip()
     if not stripped_body:
-        return [article.strip()]
-    first_prefix += body[: len(body) - len(stripped_body)]
+        return _split_text(article, chunk_size, chunk_overlap)
+    first_prefix = (first_prefix + body[: len(body) - len(stripped_body)]).lstrip()
 
-    prefix_size = max(len(first_prefix), len(continuation_prefix))
-    if prefix_size >= chunk_size:
-        # Keep an oversized original heading with the first body fragment.
-        # Use the shorter label for the remaining fragments.
-        prefix_size = len(continuation_prefix)
-    body_size = max(1, chunk_size - prefix_size)
+    prefix_size = len(continuation_prefix)
+    if len(first_prefix) < chunk_size:
+        prefix_size = max(prefix_size, len(first_prefix))
+    # If the original heading and separator leave no room for body text, only
+    # the first chunk may exceed the limit. Keep the heading intact with the
+    # first body fragment, and bound all remaining chunks by their own prefix.
+    body_size = chunk_size - prefix_size
     parts = _split_text(stripped_body, body_size, min(chunk_overlap, body_size - 1))
     return [first_prefix + parts[0]] + [continuation_prefix + part for part in parts[1:]]
 
@@ -137,9 +141,11 @@ def chunk_document(
 ) -> list[TextChunk]:
     """Split a parsed Markdown document into ordered :class:`TextChunk` values.
 
-    Articles are split independently, and continuation chunks retain article
-    context in their text. Source metadata is copied without inferring page or
-    article fields.
+    Articles are split independently. Continuations repeat the heading or label
+    when it fits alongside body text. If the original heading and separator
+    leave no room for body text, the first chunk may exceed the limit to keep
+    the heading with the first body fragment. Source metadata is copied without
+    inferring page or article fields.
     """
     _validate_document(document)
     _validate_options(chunk_size, chunk_overlap)

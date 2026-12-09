@@ -14,7 +14,7 @@ from src.core.contracts import IngestionResult
 
 APP_PATH = Path(__file__).resolve().parents[2] / "app.py"
 PDF_BYTES = b"%PDF-1.7\nmock upload"
-RESTRICTED_MESSAGE = "PDF dosyalarını dizine ekleme bu ortamda kısıtlıdır."
+RESTRICTED_MESSAGE = "PDF indexing is restricted in this environment."
 
 
 @pytest.fixture
@@ -36,6 +36,30 @@ def select_pdf(monkeypatch):
     return upload
 
 
+def test_page_and_form_labels_are_in_english(select_pdf):
+    filename = "yönetmelik.pdf"
+    app = select_pdf(filename)
+
+    assert not app.exception
+    assert [title.value for title in app.title] == ["Sakarya University Regulation Assistant"]
+    assert [element.value for element in app.main.markdown] == [
+        "Ask a question about Sakarya University regulations."
+    ]
+    assert [heading.value for heading in app.main.header] == ["Upload a Regulation PDF"]
+    assert [heading.value for heading in app.sidebar.header] == ["About the Project"]
+    assert [element.value for element in app.sidebar.markdown] == [
+        "SWE307 RAG AI Platform is a course project that makes university regulations easier to access."
+    ]
+    assert [field.label for field in app.text_input] == ["Your question"]
+    assert app.text_input[0].proto.placeholder == "Enter your question"
+    assert [button.label for button in app.button] == ["Ask", "Process PDF"]
+    assert [uploader.label for uploader in app.file_uploader] == ["Select a regulation PDF"]
+    assert [element.value for element in app.text] == [
+        f"File name: {filename}",
+        f"File size: {len(PDF_BYTES)} bytes",
+    ]
+
+
 @pytest.mark.parametrize("flag", [None, "false", "1"])
 def test_ingestion_is_disabled_without_explicit_enablement(backend, monkeypatch, flag):
     if flag is None:
@@ -49,7 +73,7 @@ def test_ingestion_is_disabled_without_explicit_enablement(backend, monkeypatch,
     assert not app.exception
     assert [message.value for message in app.info] == [RESTRICTED_MESSAGE]
     assert not app.file_uploader
-    assert [button.label for button in app.button] == ["Sor"]
+    assert [button.label for button in app.button] == ["Ask"]
     backend.ingest_pdf.assert_not_called()
 
 
@@ -109,7 +133,7 @@ def test_ingestion_runs_on_click_and_feedback_survives_reruns(backend, select_pd
     assert not pdf_path.parent.exists()
     assert not app.exception
     assert app.success[0].value == (
-        "Dizine eklenen metin parçası sayısı: 3. İşlem süresi: 1.25 saniye."
+        "Text chunks indexed: 3. Processing time: 1.25 seconds."
     )
 
     app.run()
@@ -131,7 +155,7 @@ def test_ingestion_unavailable_when_backend_has_no_function(backend, select_pdf)
 
     assert not app.exception
     assert not app.success
-    assert "altyapısı şu anda kullanılamıyor" in app.error[0].value
+    assert app.error[0].value == "The document processing service is currently unavailable."
 
 
 def test_ingestion_exception_cleans_up_file_and_shows_error(backend, select_pdf):
@@ -144,15 +168,15 @@ def test_ingestion_exception_cleans_up_file_and_shows_error(backend, select_pdf)
     assert not backend.ingest_pdf.call_args.args[0].parent.exists()
     assert not app.exception
     assert not app.success
-    assert app.error[0].value == "PDF işlenirken bir hata oluştu. Lütfen tekrar deneyin."
+    assert app.error[0].value == "An error occurred while processing the PDF. Please try again."
 
 
 @pytest.mark.parametrize(
     ("result", "message"),
     [
-        (None, "geçerli bir sonuç döndürmedi"),
-        (IngestionResult("id", "yonetmelik.pdf", 3, 0), "hiçbir metin parçası"),
-        (IngestionResult("id", "yonetmelik.pdf", 3, 2), "(2/3)"),
+        (None, "The document processing service returned an invalid result."),
+        (IngestionResult("id", "yonetmelik.pdf", 3, 0), "No text chunks from the PDF could be indexed."),
+        (IngestionResult("id", "yonetmelik.pdf", 3, 2), "Only 2 of 3 text chunks were indexed."),
     ],
 )
 def test_unsuccessful_results_show_no_success(backend, select_pdf, result, message):
@@ -163,7 +187,7 @@ def test_unsuccessful_results_show_no_success(backend, select_pdf, result, messa
 
     assert not app.exception
     assert not app.success
-    assert message in app.error[0].value
+    assert app.error[0].value == message
 
 
 def test_empty_pdf_disables_processing(backend, select_pdf):
@@ -171,7 +195,7 @@ def test_empty_pdf_disables_processing(backend, select_pdf):
     app = select_pdf(content=b"")
 
     assert app.button[1].proto.disabled
-    assert "Boş PDF" in app.error[0].value
+    assert app.error[0].value == "Empty PDF files are not accepted."
     backend.ingest_pdf.assert_not_called()
 
 
@@ -188,6 +212,6 @@ def test_pdf_size_limit_uses_mib(monkeypatch, select_pdf, extra_byte):
 
     assert app.button[1].proto.disabled == bool(extra_byte)
     if extra_byte:
-        assert "100 MiB" in app.error[0].value
+        assert app.error[0].value == "The PDF must be 100 MiB or smaller."
     else:
         assert not app.error

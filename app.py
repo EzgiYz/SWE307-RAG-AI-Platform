@@ -9,61 +9,69 @@ from streamlit.runtime.uploaded_file_manager import UploadedFile
 from src.core.contracts import IngestionResult, RAGResponse
 
 
-PAGE_TITLE = "Sakarya Üniversitesi Yönetmelik Asistanı"
+PAGE_TITLE = "Sakarya University Regulation Assistant"
 MAX_PDF_SIZE_MIB = 100
 MAX_PDF_SIZE_BYTES = MAX_PDF_SIZE_MIB * 1024 * 1024
-BACKEND_UNAVAILABLE = "Belge işleme altyapısı şu anda kullanılamıyor."
-PDF_INGESTION_RESTRICTED = "PDF dosyalarını dizine ekleme bu ortamda kısıtlıdır."
-RAG_UNAVAILABLE = "Soru yanıtlama altyapısı şu anda kullanılamıyor."
+BACKEND_UNAVAILABLE = "The document processing service is currently unavailable."
+PDF_INGESTION_RESTRICTED = "PDF indexing is restricted in this environment."
+RAG_UNAVAILABLE = "The question-answering service is currently unavailable."
 logger = logging.getLogger(__name__)
 
 
 def ask_question(query: str) -> RAGResponse | str:
     try:
+        from src.core.config import settings
         from src.pipeline.rag import ask
     except Exception:
         logger.exception("Could not load the question-answer backend")
         return RAG_UNAVAILABLE
 
     try:
-        response = ask(query, top_k=5)
+        response = ask(query, top_k=settings.top_k)
     except (ImportError, NotImplementedError):
         logger.exception("Question-answer backend is unavailable")
         return RAG_UNAVAILABLE
     except Exception:
         logger.exception("Question answering failed")
         return (
-            "Kaynak araması veya Ollama ile yanıt üretimi sırasında bir hata oluştu. "
-            "Lütfen tekrar deneyin."
+            "An error occurred while retrieving sources or generating an answer with Ollama. "
+            "Please try again."
         )
 
     if not isinstance(response, RAGResponse):
-        return "Soru yanıtlama altyapısı geçerli bir yanıt döndürmedi."
+        return "The question-answering service returned an invalid response."
     return response
 
 
 def show_question_response(submitted_question: str, response: RAGResponse) -> None:
     if not response.has_context or not response.sources:
-        st.info("Sorunuzla ilgili bir yönetmelik kaynağı bulunamadı.")
+        st.info("No regulation sources were found for your question.")
         return
     if not response.answer.strip():
-        st.error("İlgili kaynaklar bulundu ancak bir yanıt oluşturulamadı.")
+        st.error("Relevant sources were found, but an answer could not be generated.")
         return
 
-    st.subheader("Yanıt")
-    st.text(f"Gönderilen soru: {submitted_question}")
+    st.subheader("Answer")
+    st.text(f"Submitted question: {submitted_question}")
     st.markdown(response.answer)
-    st.subheader("Kaynaklar")
+    st.warning(
+        "AI-generated answers may contain errors. "
+        "Verify important information against official university regulations."
+    )
+    st.subheader("Retrieved Sources")
+    st.caption(
+        "Retrieved sources provide context for the answer. "
+        "They do not independently verify the factual accuracy of AI-generated answers."
+    )
     for number, source in enumerate(response.sources, start=1):
-        with st.container(border=True):
-            st.markdown(f"**Kaynak {number}**")
+        with st.expander(f"Source {number}"):
             details = [source.source]
             if source.article and source.article.strip():
-                details.append(f"Madde {source.article.strip()}")
+                details.append(f"Article {source.article.strip()}")
             if source.page is not None:
-                details.append(f"Sayfa {source.page}")
+                details.append(f"Page {source.page}")
             st.text(" · ".join(details))
-            st.text(source.excerpt.strip())
+            st.markdown(source.excerpt.strip(), unsafe_allow_html=False)
 
 
 def pdf_ingestion_enabled() -> bool:
@@ -102,14 +110,14 @@ def process_uploaded_pdf(uploaded_pdf: UploadedFile) -> IngestionResult | str:
         return BACKEND_UNAVAILABLE
     except Exception:
         logger.exception("PDF ingestion failed")
-        return "PDF işlenirken bir hata oluştu. Lütfen tekrar deneyin."
+        return "An error occurred while processing the PDF. Please try again."
 
     if not isinstance(result, IngestionResult):
-        return "Belge işleme altyapısı geçerli bir sonuç döndürmedi."
+        return "The document processing service returned an invalid result."
     if result.indexed_count <= 0:
-        return "PDF'den hiçbir metin parçası dizine eklenemedi."
+        return "No text chunks from the PDF could be indexed."
     if result.indexed_count != result.chunk_count:
-        return f"Metin parçalarının tamamı dizine eklenemedi ({result.indexed_count}/{result.chunk_count})."
+        return f"Only {result.indexed_count} of {result.chunk_count} text chunks were indexed."
     return result
 
 
@@ -119,15 +127,15 @@ def clear_pdf_feedback() -> None:
 
 st.set_page_config(page_title=PAGE_TITLE)
 st.title(PAGE_TITLE)
-st.write("Sakarya Üniversitesi yönetmelikleriyle ilgili sorunuzu aşağıya yazabilirsiniz.")
+st.write("Ask a question about Sakarya University regulations.")
 
 with st.sidebar:
-    st.header("Proje Hakkında")
-    st.write("SWE307 RAG AI Platform, üniversite yönetmeliklerine erişimi kolaylaştırmayı amaçlayan bir ders projesidir.")
+    st.header("About the Project")
+    st.write("SWE307 RAG AI Platform is a course project that makes university regulations easier to access.")
 
 with st.form("question_form"):
-    question = st.text_input("Sorunuz")
-    submitted = st.form_submit_button("Sor")
+    question = st.text_input("Your question", placeholder="Enter your question")
+    submitted = st.form_submit_button("Ask")
 
 if submitted:
     query = question.strip()
@@ -137,7 +145,7 @@ if submitted:
     else:
         st.session_state.pop("submitted_question", None)
         st.session_state.pop("question_feedback", None)
-        st.warning("Lütfen bir soru yazın.")
+        st.warning("Please enter a question.")
 
 question_feedback = st.session_state.get("question_feedback")
 if isinstance(question_feedback, RAGResponse):
@@ -146,13 +154,13 @@ if isinstance(question_feedback, RAGResponse):
 elif question_feedback:
     st.error(question_feedback)
 
-st.header("Yönetmelik PDF Yükleme")
+st.header("Upload a Regulation PDF")
 if not pdf_ingestion_enabled():
     clear_pdf_feedback()
     st.info(PDF_INGESTION_RESTRICTED)
 else:
     uploaded_pdf = st.file_uploader(
-        "Yönetmelik PDF dosyasını seçin",
+        "Select a regulation PDF",
         type=["pdf"],
         max_upload_size=MAX_PDF_SIZE_MIB,
         on_change=clear_pdf_feedback,
@@ -160,17 +168,17 @@ else:
 
     can_process_pdf = False
     if uploaded_pdf is not None:
-        st.text(f"Dosya adı: {uploaded_pdf.name}")
-        st.text(f"Dosya boyutu: {uploaded_pdf.size} bayt")
+        st.text(f"File name: {uploaded_pdf.name}")
+        st.text(f"File size: {uploaded_pdf.size} bytes")
 
         if uploaded_pdf.size == 0:
-            st.error("Boş PDF dosyaları kabul edilmez.")
+            st.error("Empty PDF files are not accepted.")
         elif uploaded_pdf.size > MAX_PDF_SIZE_BYTES:
-            st.error(f"PDF dosyasının boyutu {MAX_PDF_SIZE_MIB} MiB'ı aşamaz.")
+            st.error(f"The PDF must be {MAX_PDF_SIZE_MIB} MiB or smaller.")
         else:
             can_process_pdf = True
 
-    process_clicked = st.button("PDF'yi İşle", disabled=not can_process_pdf)
+    process_clicked = st.button("Process PDF", disabled=not can_process_pdf)
     if process_clicked and can_process_pdf:
         st.session_state.pdf_ingestion_feedback = process_uploaded_pdf(uploaded_pdf)
 
@@ -178,8 +186,8 @@ else:
         feedback = st.session_state.get("pdf_ingestion_feedback")
         if isinstance(feedback, IngestionResult):
             st.success(
-                f"Dizine eklenen metin parçası sayısı: {feedback.indexed_count}. "
-                f"İşlem süresi: {feedback.elapsed_seconds:.2f} saniye."
+                f"Text chunks indexed: {feedback.indexed_count}. "
+                f"Processing time: {feedback.elapsed_seconds:.2f} seconds."
             )
         elif feedback:
             st.error(feedback)

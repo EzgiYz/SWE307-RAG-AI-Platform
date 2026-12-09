@@ -131,18 +131,73 @@ def test_preamble_and_empty_article_are_preserved_as_separate_sections() -> None
 
 def test_oversized_heading_stays_with_body_and_uses_shorter_continuation_label() -> None:
     label = "MADDE 1"
-    heading = f"{label} — Ayrıntılı başvuru koşulları ve değerlendirme ölçütleri"
+    heading = f"{label} — " + " ".join(
+        f"{number}. başvuru ve değerlendirme koşulu" for number in range(20)
+    )
     body = "Öğrenciler başvurur. Başvurular değerlendirilir. Sonuçlar açıklanır."
-    document = ParsedDocument("oversized-heading", "yonetmelik.pdf", f"{heading}\n{body}")
+    next_article = "MADDE 2 — Kapsam\nDiğer hükümler."
+    document = ParsedDocument(
+        "oversized-heading", "yonetmelik.pdf", f"{heading}\n{body}\n\n{next_article}"
+    )
 
     chunks = chunk_document(document, chunk_size=32, chunk_overlap=0)
+    first, *continuations, last = chunks
 
-    assert chunks[0].text.startswith(f"{heading}\nÖğrenciler")
-    assert all(chunk.text.startswith(f"{label}\n") for chunk in chunks[1:])
+    assert first.text.startswith(f"{heading}\nÖğrenciler")
+    assert len(first.text) > 32
+    assert last.text == next_article
+    assert continuations
+    assert all(chunk.text.startswith(f"{label}\n") for chunk in continuations)
     assert all(len(chunk.text) <= 32 for chunk in chunks[1:])
-    fragments = [chunks[0].text.removeprefix(f"{heading}\n")]
-    fragments.extend(chunk.text.removeprefix(f"{label}\n") for chunk in chunks[1:])
+    fragments = [first.text.removeprefix(f"{heading}\n")]
+    fragments.extend(chunk.text.removeprefix(f"{label}\n") for chunk in continuations)
+    assert all(fragments)
     assert " ".join(fragments) == body
+
+
+@pytest.mark.parametrize(
+    ("label", "chunk_size"),
+    [
+        ("MADDE 12", 1),
+        ("MADDE 12", 8),
+        ("MADDE 12", 9),
+        ("GEÇİCİ MADDE 123456789/Öğrenci", 16),
+    ],
+)
+def test_continuations_omit_labels_that_leave_no_room_for_body(label: str, chunk_size: int) -> None:
+    heading = f"{label} — Kapsam"
+    body = "Öğrenciler için düzenleme açıklanır."
+    document = ParsedDocument(
+        "small-chunks", "yonetmelik.pdf", f"{heading}\n{body}", {"article": label}
+    )
+
+    chunks = chunk_document(document, chunk_size=chunk_size, chunk_overlap=0)
+    first, *continuations = chunks
+
+    assert first.text.startswith(f"{heading}\nÖ")
+    assert continuations
+    assert all(0 < len(chunk.text) <= chunk_size for chunk in continuations)
+    fragments = [first.text.removeprefix(f"{heading}\n")]
+    fragments.extend(chunk.text for chunk in continuations)
+    # Tiny chunks can split words and trim surrounding whitespace.
+    assert "".join("".join(fragments).split()) == "".join(body.split())
+    assert [chunk.chunk_index for chunk in chunks] == list(range(len(chunks)))
+    assert all(chunk.source == document.source for chunk in chunks)
+    assert all(chunk.metadata == document.metadata for chunk in chunks)
+    assert chunks == chunk_document(document, chunk_size=chunk_size, chunk_overlap=0)
+
+
+def test_oversized_article_without_body_is_split_within_the_limit() -> None:
+    label = "GEÇİCİ MADDE 123456789/Öğrenci"
+    document = ParsedDocument("no-body", "yonetmelik.pdf", f"## **{label}**")
+
+    chunks = chunk_document(document, chunk_size=8, chunk_overlap=0)
+
+    assert len(chunks) > 1
+    assert all(0 < len(chunk.text) <= 8 for chunk in chunks)
+    assert "".join("".join(chunk.text for chunk in chunks).split()) == "".join(
+        document.markdown.split()
+    )
 
 
 def test_long_heading_section_splits_without_losing_section_markers() -> None:
