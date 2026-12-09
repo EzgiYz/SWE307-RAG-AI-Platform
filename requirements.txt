@@ -1,6 +1,5 @@
 # Document processing
-# Version will be pinned after Docling validation.
-docling
+docling==2.157.0
 
 # Text processing
 langchain==1.5.2

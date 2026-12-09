@@ -31,3 +31,13 @@ data/chroma/*
 # Local models and logs
 models/
 *.log
+
+# Local raw documents
+data/raw/*
+!data/raw/.gitkeep
+
+# Windows downloaded-file metadata
+*:Zone.Identifier
+
+# Additional local virtual environments
+.venv-*/
