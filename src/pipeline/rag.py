@@ -13,7 +13,16 @@ from src.generation.llm import generate_answer
 
 from src.generation.prompts import (
     build_prompt,
+    build_correction_prompt,
     NO_CONTEXT_ANSWER,
+)
+
+from src.generation.validation import validate_answer
+
+
+UNVERIFIED_ANSWER = (
+    "Getirilen kaynaklardan doğrulanabilir "
+    "bir cevap oluşturulamadı."
 )
 
 
@@ -177,6 +186,27 @@ def ask(
         )
 
         answer = generate_answer(prompt)
+
+        validation = validate_answer(
+            answer,
+            len(prepared),
+        )
+
+        if not validation.is_valid:
+            correction_prompt = build_correction_prompt(
+                query,
+                prepared,
+            )
+
+            answer = generate_answer(correction_prompt)
+
+            validation = validate_answer(
+                answer,
+                len(prepared),
+            )
+
+            if not validation.is_valid:
+                answer = UNVERIFIED_ANSWER
 
         sources = _build_sources(prepared)
 

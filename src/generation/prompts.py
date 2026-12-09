@@ -109,3 +109,28 @@ def build_prompt(
         "belirt.\n\n"
         "CEVAP:"
     )
+
+
+def build_correction_prompt(
+    query: str,
+    retrieved_chunks: list[RetrievedChunk],
+) -> str:
+    """Build a bounded correction prompt for invalid citations."""
+
+    prompt = build_prompt(query, retrieved_chunks)
+
+    return (
+        prompt
+        + "\n\nDUZELTME TALIMATI:\n"
+        + "Kaynak referanslarını dikkatle kontrol et.\n"
+        + "Soruyu kısa ve anlaşılır biçimde yanıtla.\n"
+        + "Yalnızca kaynaklarda desteklenen bilgileri kullan.\n"
+        + "İlgili kaynak numarasını [Kaynak N] biçiminde "
+        + "belirt.\n"
+        + "Mevcut olmayan kaynak numarası kullanma.\n"
+        + "Sayısal değerleri, koşulları ve olumsuzlukları "
+        + "değiştirme.\n"
+        + "Bilgi yetersizse yalnızca şu cevabı ver:\n"
+        + NO_CONTEXT_ANSWER
+        + "\n\nDUZELTILMIS CEVAP:"
+    )

@@ -33,7 +33,7 @@ def test_successful_rag_response():
         ) as mock_search,
         patch(
             GENERATION_TARGET,
-            return_value="Alpha contains three modules.",
+            return_value="Alpha contains three modules. [Kaynak 1]",
         ) as mock_llm,
     ):
         response = ask(query)
@@ -42,7 +42,7 @@ def test_successful_rag_response():
     assert response.query == query
 
     assert response.answer == (
-        "Alpha contains three modules."
+        "Alpha contains three modules. [Kaynak 1]"
     )
 
     assert response.has_context is True
@@ -62,7 +62,7 @@ def test_prompt_contains_retrieved_context():
         ),
         patch(
             GENERATION_TARGET,
-            return_value="Test answer",
+            return_value="Test answer [Kaynak 1]",
         ) as mock_llm,
     ):
         ask("Alpha")
@@ -84,7 +84,7 @@ def test_source_reference_contract():
         ),
         patch(
             GENERATION_TARGET,
-            return_value="Test answer",
+            return_value="Test answer [Kaynak 1]",
         ),
     ):
         response = ask("Test")
@@ -178,7 +178,7 @@ def test_top_k_limits_sources():
         ) as mock_search,
         patch(
             GENERATION_TARGET,
-            return_value="Test answer",
+            return_value="Test answer [Kaynak 1]",
         ),
     ):
         response = ask("Test", top_k=2)
@@ -199,7 +199,7 @@ def test_duplicate_sources_removed():
         ),
         patch(
             GENERATION_TARGET,
-            return_value="Test answer",
+            return_value="Test answer [Kaynak 1]",
         ),
     ):
         response = ask("Test")
@@ -224,7 +224,7 @@ def test_sources_sorted_by_distance():
         ),
         patch(
             GENERATION_TARGET,
-            return_value="Test answer",
+            return_value="Test answer [Kaynak 1]",
         ),
     ):
         response = ask("Test")
@@ -249,7 +249,7 @@ def test_metadata_preserved():
         ),
         patch(
             GENERATION_TARGET,
-            return_value="Test answer",
+            return_value="Test answer [Kaynak 1]",
         ),
     ):
         response = ask("Test")
@@ -270,7 +270,7 @@ def test_missing_metadata_not_fabricated():
         ),
         patch(
             GENERATION_TARGET,
-            return_value="Test answer",
+            return_value="Test answer [Kaynak 1]",
         ),
     ):
         response = ask("Test")
