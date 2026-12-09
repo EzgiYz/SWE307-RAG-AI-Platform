@@ -5,7 +5,11 @@ from unittest.mock import patch
 import pytest
 
 from src.generation.prompts import NO_CONTEXT_ANSWER
-from src.pipeline.rag import ask, UNVERIFIED_ANSWER
+from src.pipeline.rag import (
+    ask,
+    UNVERIFIED_ANSWER,
+    UNCITED_ANSWER_WARNING,
+)
 
 from tests.fixtures.mock_data import mock_retrieval
 
@@ -37,33 +41,31 @@ def test_valid_answer_requires_one_generation():
     llm.assert_called_once()
 
 
-def test_missing_citation_is_corrected():
+def test_missing_citation_returns_answer_with_warning():
     results = mock_retrieval("Alpha")
+    answer = "Alpha contains three modules."
 
     with (
         patch(RETRIEVAL, return_value=results),
         patch(
             GENERATION,
-            side_effect=[
-                "Alpha contains three modules.",
-                VALID_ANSWER,
-            ],
+            return_value=answer,
         ) as llm,
     ):
         response = ask("Alpha")
 
-    assert response.answer == VALID_ANSWER
-    assert llm.call_count == 2
+    assert response.answer == (
+        answer + "\n\n" + UNCITED_ANSWER_WARNING
+    )
+    assert response.has_context is True
+    assert response.sources
 
-    correction_prompt = llm.call_args_list[1].args[0]
-
-    assert "DUZELTME TALIMATI" in correction_prompt
+    llm.assert_called_once()
 
 
 @pytest.mark.parametrize(
     "invalid_answer",
     [
-        "An answer without citations.",
         "An answer [Kaynak 99]",
         "An answer [Kaynak 0]",
         "An answer [Kaynak -1]",
@@ -139,7 +141,7 @@ def test_correction_can_abstain():
         patch(
             GENERATION,
             side_effect=[
-                "Unsupported answer.",
+                "Unsupported answer. [Kaynak 99]",
                 NO_CONTEXT_ANSWER,
             ],
         ) as llm,
@@ -229,5 +231,105 @@ def test_structural_validation_is_not_semantic_validation():
     # A structurally valid citation is not proof
     # that the factual claim is supported.
     assert response.answer == unsupported_answer
+
+    llm.assert_called_once()
+
+
+def test_retry_without_citation_returns_warning():
+    results = mock_retrieval("Alpha")
+    corrected = "Alpha contains three modules."
+
+    with (
+        patch(RETRIEVAL, return_value=results),
+        patch(
+            GENERATION,
+            side_effect=[
+                "Alpha contains three modules. [Kaynak 99]",
+                corrected,
+            ],
+        ) as llm,
+    ):
+        response = ask("Alpha")
+
+    assert response.answer == (
+        corrected + "\n\n" + UNCITED_ANSWER_WARNING
+    )
+    assert llm.call_count == 2
+
+
+def test_valid_citation_has_no_missing_citation_warning():
+    with (
+        patch(
+            RETRIEVAL,
+            return_value=mock_retrieval("Alpha"),
+        ),
+        patch(
+            GENERATION,
+            return_value=VALID_ANSWER,
+        ) as llm,
+    ):
+        response = ask("Alpha")
+
+    assert response.answer == VALID_ANSWER
+    assert UNCITED_ANSWER_WARNING not in response.answer
+
+    llm.assert_called_once()
+
+
+def test_uncited_answer_does_not_invent_citations():
+    answer = "Alpha contains three modules."
+
+    with (
+        patch(
+            RETRIEVAL,
+            return_value=mock_retrieval("Alpha"),
+        ),
+        patch(
+            GENERATION,
+            return_value=answer,
+        ),
+    ):
+        response = ask("Alpha")
+
+    assert "[Kaynak" not in response.answer
+    assert UNCITED_ANSWER_WARNING in response.answer
+
+
+def test_punctuation_only_answer_uses_fallback():
+    with (
+        patch(
+            RETRIEVAL,
+            return_value=mock_retrieval("Alpha"),
+        ),
+        patch(
+            GENERATION,
+            return_value="...",
+        ) as llm,
+    ):
+        response = ask("Alpha")
+
+    assert response.answer == UNVERIFIED_ANSWER
+
+    llm.assert_called_once()
+
+
+def test_uncited_incorrect_answer_is_not_factually_validated():
+    answer = "Alpha contains 500 modules."
+
+    with (
+        patch(
+            RETRIEVAL,
+            return_value=mock_retrieval("Alpha"),
+        ),
+        patch(
+            GENERATION,
+            return_value=answer,
+        ) as llm,
+    ):
+        response = ask("Alpha")
+
+    assert response.answer == (
+        answer + "\n\n" + UNCITED_ANSWER_WARNING
+    )
 
     llm.assert_called_once()

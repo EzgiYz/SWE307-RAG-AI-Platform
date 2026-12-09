@@ -26,6 +26,14 @@ UNVERIFIED_ANSWER = (
 )
 
 
+UNCITED_ANSWER_WARNING = (
+    "Uyarı: Model bu yanıt için açık kaynak "
+    "referansı belirtmemiştir. Yanıtı getirilen "
+    "kaynaklarla karşılaştırarak kontrol ediniz."
+)
+
+
+
 class RAGError(RuntimeError):
     """Raised when the RAG pipeline fails."""
 
@@ -192,7 +200,10 @@ def ask(
             len(prepared),
         )
 
-        if not validation.is_valid:
+        if (
+            not validation.is_valid
+            and validation.reason != "missing_citation"
+        ):
             correction_prompt = build_correction_prompt(
                 query,
                 prepared,
@@ -205,7 +216,17 @@ def ask(
                 len(prepared),
             )
 
-            if not validation.is_valid:
+        if not validation.is_valid:
+            if validation.reason == "missing_citation":
+                if any(character.isalnum() for character in answer):
+                    answer = (
+                        answer.strip()
+                        + "\n\n"
+                        + UNCITED_ANSWER_WARNING
+                    )
+                else:
+                    answer = UNVERIFIED_ANSWER
+            else:
                 answer = UNVERIFIED_ANSWER
 
         sources = _build_sources(prepared)
