@@ -190,9 +190,10 @@ Check dependency compatibility:
 python -m pip check
 ```
 
-## Integration Validation
+## Initial Integration Validation
 
-During local team integration:
+During the initial team integration, before
+the final grounding and UI improvements:
 
 - 247 automated tests passed.
 - No automated test failures were observed.
@@ -281,3 +282,98 @@ Validation results:
 
 See [Grounding Evaluation](docs/grounding-evaluation.md)
 for the experimental comparison and known limitations.
+
+## Final Release Validation
+
+The final integrated implementation includes all
+three team members' contributions.
+
+### Automated Validation
+
+| Component | Passed Tests |
+|---|---:|
+| Shared infrastructure | 18 |
+| RAG Core | 191 |
+| Vector Search | 26 |
+| Document Processing and UI | 77 |
+| Total | 312 |
+
+The complete test suite passed with zero failures.
+A non-blocking ChromaDB deprecation warning remains.
+
+The official develop branch was verified to have
+the same Git source tree as the tested release
+candidate before this documentation update.
+
+### Real Document Processing
+
+| Metric | Result |
+|---|---:|
+| PDF size | 269813 bytes |
+| Generated chunks | 95 |
+| Indexed chunks | 95 |
+| Unique chunk IDs | 95 |
+| Embedding dimension | 1024 |
+| Minimum chunk length | 52 characters |
+| Maximum chunk length | 998 characters |
+| Average chunk length | 594.65 characters |
+| Oversized chunks | 0 |
+| Duplicate records after re-indexing | 0 |
+| CLI ingestion time | 34.33 seconds |
+| Streamlit ingestion time | 41.45 seconds |
+
+Processing times are measurements from individual
+local runs and may vary across environments.
+
+### User Interface
+
+- English Streamlit interface.
+- Turkish regulation documents and generated answers.
+- Configurable Top-K retrieval.
+- Expandable retrieved source sections.
+- Markdown table rendering.
+- AI accuracy and missing-citation warnings.
+- Optional PDF upload and indexing.
+- Persistent ChromaDB storage.
+
+### Live Evaluation
+
+A final six-question UI evaluation included five
+regulation questions and one unrelated question.
+
+- Correct regulation answers: 2/5.
+- Appropriate response to the unrelated question: 1/1.
+- Successful application response generation: 6/6.
+
+These results demonstrate functional integration,
+not guaranteed factual accuracy.
+
+### Security and Deployment Scope
+
+This implementation is intended for a controlled
+local academic demonstration.
+
+PDF ingestion is disabled by default and must
+be explicitly enabled.
+
+Raw HTML rendering is disabled in source excerpts,
+but external Markdown links and images are not
+comprehensively sanitized.
+
+The chunking implementation permits a documented
+first-chunk exception for oversized article headings.
+
+Citation validation checks structural integrity,
+not semantic correctness.
+
+The system must not be treated as an authoritative
+university information service.
+
+### Team Integration
+
+- PR #1: RAG Core and CLI.
+- PR #2: Embedding and vector search.
+- PR #6: Document processing, chunking and UI.
+
+All three feature pull requests were reviewed
+and merged into develop.
