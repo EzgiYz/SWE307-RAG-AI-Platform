@@ -258,3 +258,26 @@ coordination.
 - [System Architecture](docs/architecture.md)
 - [Shared Contracts](docs/contracts.md)
 - [Team Responsibilities](docs/team/)
+
+## Answer and Citation Validation
+
+The RAG pipeline validates explicit citation syntax and
+source-number boundaries. Invalid citations trigger at most
+one correction attempt.
+
+Answers without citations are preserved with an explicit
+verification warning instead of fabricated source references.
+
+The validation mechanism does not establish factual correctness
+or eliminate hallucinations.
+
+Validation results:
+
+- 209 RAG Core automated tests passed.
+- 304 combined automated tests passed with the evaluated
+  vector search and document application revisions.
+- 95 indexed regulation chunks.
+- 1024-dimensional embeddings.
+
+See [Grounding Evaluation](docs/grounding-evaluation.md)
+for the experimental comparison and known limitations.
